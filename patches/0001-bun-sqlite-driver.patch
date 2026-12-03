@@ -1,0 +1,191 @@
+diff --git a/src/backend/database/database.ts b/src/backend/database/database.ts
+index cc6275c1..47a738c5 100644
+--- a/src/backend/database/database.ts
++++ b/src/backend/database/database.ts
+@@ -68,7 +68,7 @@ import type {
+   AuthenticatedRequest,
+ } from "../../types/index.js";
+ import { DatabaseSaveTrigger } from "./db/index.js";
+-import Database from "better-sqlite3";
++import Database from "./db/bun-sqlite-compat.js";
+ import { fileURLToPath } from "url";
+ 
+ const __filename = fileURLToPath(import.meta.url);
+diff --git a/src/backend/database/db/bun-sqlite-compat.ts b/src/backend/database/db/bun-sqlite-compat.ts
+new file mode 100644
+index 00000000..ab7b283d
+--- /dev/null
++++ b/src/backend/database/db/bun-sqlite-compat.ts
+@@ -0,0 +1,61 @@
++import { Database as BunDatabase } from "bun:sqlite";
++
++export interface CompatDatabase extends BunDatabase {
++  pragma(sql: string, options?: { simple?: boolean }): unknown;
++  serialize(): Buffer;
++}
++
++function attachCompatMethods(db: BunDatabase): CompatDatabase {
++  const compat = db as CompatDatabase;
++  const originalSerialize = db.serialize.bind(db);
++
++  compat.serialize = (): Buffer => {
++    const raw = originalSerialize();
++    return Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
++  };
++
++  compat.pragma = (sql: string, options?: { simple?: boolean }): unknown => {
++    const rows = db.prepare(`PRAGMA ${sql}`).all() as Record<string, unknown>[];
++    if (options?.simple) {
++      const first = rows[0];
++      if (!first) return undefined;
++      const keys = Object.keys(first);
++      return keys.length > 0 ? first[keys[0]] : undefined;
++    }
++    return rows;
++  };
++
++  return compat;
++}
++
++interface DatabaseConstructor {
++  new (
++    filenameOrBuffer: string | Buffer | Uint8Array,
++    options?: { readonly?: boolean; fileMustExist?: boolean; create?: boolean },
++  ): CompatDatabase;
++}
++
++const Database = function Database(
++  this: unknown,
++  filenameOrBuffer: string | Buffer | Uint8Array,
++  options?: { readonly?: boolean; fileMustExist?: boolean; create?: boolean },
++): CompatDatabase {
++  if (filenameOrBuffer instanceof Uint8Array) {
++    const db = BunDatabase.deserialize(filenameOrBuffer);
++    return attachCompatMethods(db);
++  }
++  const bunOpts: { readonly?: boolean; create?: boolean } = {};
++  if (options?.readonly) {
++    bunOpts.readonly = true;
++  } else if (options?.fileMustExist) {
++    bunOpts.create = false;
++  }
++  const db = new BunDatabase(filenameOrBuffer, bunOpts);
++  return attachCompatMethods(db);
++} as unknown as DatabaseConstructor;
++
++namespace Database {
++  export type Database = CompatDatabase;
++}
++
++export default Database;
+diff --git a/src/backend/database/db/index.ts b/src/backend/database/db/index.ts
+index 92c74f2c..a0d44ff4 100644
+--- a/src/backend/database/db/index.ts
++++ b/src/backend/database/db/index.ts
+@@ -1,6 +1,6 @@
+ import { getErrorMessage } from "../../utils/error-message.js";
+-import { drizzle } from "drizzle-orm/better-sqlite3";
+-import Database from "better-sqlite3";
++import { drizzle } from "drizzle-orm/bun-sqlite";
++import Database from "./bun-sqlite-compat.js";
+ import * as schema from "./schema.js";
+ import fs from "fs";
+ import path from "path";
+@@ -952,28 +952,24 @@ const addColumnIfNotExists = (
+   definition: string,
+ ) => {
+   try {
+-    sqlite
+-      .prepare(
+-        `SELECT "${column}"
+-                        FROM ${table} LIMIT 1`,
+-      )
+-      .get();
+-  } catch {
+-    try {
+-      sqlite.exec(`ALTER TABLE ${table}
+-                ADD COLUMN "${column}" ${definition};`);
+-    } catch (alterError) {
+-      const message =
+-        alterError instanceof Error ? alterError.message : String(alterError);
+-      databaseLogger.warn(
+-        `Failed to add column ${column} to ${table}: ${message}`,
+-        {
+-          operation: "schema_migration",
+-          table,
+-          column,
+-        },
+-      );
++    const columns = sqlite
++      .prepare(`PRAGMA table_info("${table}")`)
++      .all() as Array<{ name?: string }>;
++    if (columns.some((c) => c.name === column)) {
++      return;
+     }
++    sqlite.exec(`ALTER TABLE "${table}" ADD COLUMN "${column}" ${definition};`);
++  } catch (alterError) {
++    const message =
++      alterError instanceof Error ? alterError.message : String(alterError);
++    databaseLogger.warn(
++      `Failed to add column ${column} to ${table}: ${message}`,
++      {
++        operation: "schema_migration",
++        table,
++        column,
++      },
++    );
+   }
+ };
+ 
+@@ -1055,8 +1051,10 @@ const migrateSchema = () => {
+ 
+   const hadRegisteredAtColumn = (() => {
+     try {
+-      sqlite.prepare(`SELECT "registered_at" FROM users LIMIT 1`).get();
+-      return true;
++      const cols = sqlite
++        .prepare(`PRAGMA table_info("users")`)
++        .all() as Array<{ name?: string }>;
++      return cols.some((c) => c.name === "registered_at");
+     } catch {
+       return false;
+     }
+diff --git a/src/backend/database/repositories/database-context.ts b/src/backend/database/repositories/database-context.ts
+index 4f0bb476..5ef6a617 100644
+--- a/src/backend/database/repositories/database-context.ts
++++ b/src/backend/database/repositories/database-context.ts
+@@ -1,4 +1,4 @@
+-import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
++import type { BunSQLiteDatabase } from "drizzle-orm/bun-sqlite";
+ import type * as schema from "../db/schema.js";
+ 
+ // Re-exported so repositories can keep importing it from here, but defined in
+@@ -25,7 +25,7 @@ import type { DatabaseDialect } from "../db/dialect.js";
+  * The one place the surfaces genuinely differ is RETURNING, which MySQL lacks;
+  * see mutation-result.ts for how that is absorbed.
+  */
+-export type PortableDatabase = BetterSQLite3Database<typeof schema>;
++export type PortableDatabase = BunSQLiteDatabase<typeof schema>;
+ 
+ /**
+  * What a repository is allowed to touch.
+diff --git a/src/backend/utils/legacy-sqlite-database-copy-store.ts b/src/backend/utils/legacy-sqlite-database-copy-store.ts
+index b94c9284..49c10508 100644
+--- a/src/backend/utils/legacy-sqlite-database-copy-store.ts
++++ b/src/backend/utils/legacy-sqlite-database-copy-store.ts
+@@ -1,4 +1,4 @@
+-import Database from "better-sqlite3";
++import Database from "../database/db/bun-sqlite-compat.js";
+ import { databaseLogger } from "./logger.js";
+ 
+ interface LegacyTableDefinition {
+diff --git a/src/backend/utils/shared-host-auth-override-migration.ts b/src/backend/utils/shared-host-auth-override-migration.ts
+index 5f8be1e4..b08683e4 100644
+--- a/src/backend/utils/shared-host-auth-override-migration.ts
++++ b/src/backend/utils/shared-host-auth-override-migration.ts
+@@ -1,4 +1,4 @@
+-import type Database from "better-sqlite3";
++import type Database from "../database/db/bun-sqlite-compat.js";
+ 
+ const MIGRATION_KEY = "shared_host_auth_overrides_v1";
+ 

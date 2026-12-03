@@ -1,0 +1,6 @@
+{
+  "name": "cpu-features",
+  "version": "0.0.10-noop",
+  "description": "Pure-JS no-op stub for ssh2 optional cpu-features dependency on Bun/Dopame OS",
+  "main": "index.js"
+}

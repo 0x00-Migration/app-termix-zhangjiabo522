@@ -1,0 +1,639 @@
+diff --git a/src/main.tsx b/src/main.tsx
+index 00d400bc..2d2a1da0 100644
+--- a/src/main.tsx
++++ b/src/main.tsx
+@@ -1,5 +1,8 @@
+ /* eslint-disable react-refresh/only-export-components */
+ import { prepareClientCacheVersion } from "@/lib/client-cache-version";
++import { registerDopameActions } from "@/lib/dopame-actions";
++
++void registerDopameActions();
+ import { StrictMode, Suspense, lazy, useState, useRef, useEffect } from "react";
+ import { createRoot } from "react-dom/client";
+ import "./ui/index.css";
+@@ -397,7 +400,7 @@ function App() {
+ 
+       {showApp && (
+         <div
+-          className="fixed inset-0 z-10 transition-opacity duration-[450ms] ease-in-out"
++          className="absolute inset-0 z-10 transition-opacity duration-[450ms] ease-in-out"
+           style={{
+             opacity: appOpacity,
+             pointerEvents: phase === "idle-app" ? "auto" : "none",
+@@ -415,7 +418,7 @@ function App() {
+ 
+       {showAuth && (
+         <div
+-          className="fixed inset-0 z-20 transition-opacity duration-[450ms] ease-in-out"
++          className="absolute inset-0 z-20 transition-opacity duration-[450ms] ease-in-out"
+           style={{
+             opacity: authOpacity,
+             pointerEvents: phase === "idle-auth" ? "auto" : "none",
+diff --git a/src/ui/auth/Auth.tsx b/src/ui/auth/Auth.tsx
+index 487fc76f..b435eb8c 100644
+--- a/src/ui/auth/Auth.tsx
++++ b/src/ui/auth/Auth.tsx
+@@ -1281,7 +1281,7 @@ export function Auth({ onLogin }: AuthProps) {
+ 
+   if (localDesktopAuth)
+     return (
+-      <div className="fixed inset-0 flex flex-col bg-background overflow-hidden">
++      <div className="relative w-full h-full flex flex-col bg-background overflow-hidden">
+         <div className="flex flex-1 overflow-hidden">
+           <div className="hidden lg:flex flex-col w-[420px] shrink-0 bg-sidebar border-r border-border relative overflow-hidden select-none">
+             <div
+@@ -1371,7 +1371,7 @@ export function Auth({ onLogin }: AuthProps) {
+   ];
+ 
+   return (
+-    <div className="fixed inset-0 flex flex-col bg-background overflow-hidden">
++    <div className="relative w-full h-full flex flex-col bg-background overflow-hidden">
+       <div className="flex flex-1 overflow-hidden">
+         {/* Left decorative panel */}
+         <div className="hidden lg:flex flex-col w-[420px] shrink-0 bg-sidebar border-r border-border relative overflow-hidden select-none">
+diff --git a/src/ui/features/file-manager/FileManager.tsx b/src/ui/features/file-manager/FileManager.tsx
+index ce6c13fb..aac2045d 100644
+--- a/src/ui/features/file-manager/FileManager.tsx
++++ b/src/ui/features/file-manager/FileManager.tsx
+@@ -1,3 +1,4 @@
++import { dopameConfirm } from "@/lib/dopame-dialogs";
+ import { getErrorMessage } from "../../lib/error-message.js";
+ /* eslint-disable react-hooks/exhaustive-deps */
+ import React, {
+@@ -1495,7 +1496,7 @@ function FileManagerContent({
+           if (
+             (axiosError.response?.data as { trashUnavailable?: boolean })
+               ?.trashUnavailable &&
+-            window.confirm(t("fileManager.trashUnavailableConfirm"))
++            (await dopameConfirm(t("fileManager.trashUnavailableConfirm")))
+           ) {
+             for (const file of files.slice(completed)) {
+               await deleteSSHItem(
+diff --git a/src/ui/features/file-manager/FileManagerTrashDialog.tsx b/src/ui/features/file-manager/FileManagerTrashDialog.tsx
+index 0343c2d7..0b2fd19f 100644
+--- a/src/ui/features/file-manager/FileManagerTrashDialog.tsx
++++ b/src/ui/features/file-manager/FileManagerTrashDialog.tsx
+@@ -1,3 +1,4 @@
++import { dopameConfirm } from "@/lib/dopame-dialogs";
+ import { useCallback, useEffect, useState } from "react";
+ import { RotateCcw, Trash2 } from "lucide-react";
+ import { useTranslation } from "react-i18next";
+@@ -70,7 +71,9 @@ export function FileManagerTrashDialog({
+   async function remove(item: TrashItem) {
+     if (!sessionId) return;
+     if (
+-      !window.confirm(t("fileManager.trashDeleteConfirm", { name: item.name }))
++      !(await dopameConfirm(
++        t("fileManager.trashDeleteConfirm", { name: item.name }),
++      ))
+     )
+       return;
+     try {
+@@ -86,7 +89,7 @@ export function FileManagerTrashDialog({
+ 
+   async function empty() {
+     if (!sessionId || items.length === 0) return;
+-    if (!window.confirm(t("fileManager.trashEmptyConfirm"))) return;
++    if (!(await dopameConfirm(t("fileManager.trashEmptyConfirm")))) return;
+     try {
+       await emptySSHTrash(sessionId);
+       setItems([]);
+diff --git a/src/ui/features/terminal/Terminal.tsx b/src/ui/features/terminal/Terminal.tsx
+index 432fa2c9..33081d50 100644
+--- a/src/ui/features/terminal/Terminal.tsx
++++ b/src/ui/features/terminal/Terminal.tsx
+@@ -1564,7 +1564,8 @@ const TerminalInner = forwardRef<TerminalHandle, SSHTerminalProps>(
+         baseWsUrl = resolvedUrl.url;
+         wsProtocols = resolvedUrl.protocols;
+       } else {
+-        baseWsUrl = `${getBasePath()}/ssh/websocket/`;
++        const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
++        baseWsUrl = `${wsProto}//${window.location.host}${getBasePath()}/ssh/websocket/`;
+       }
+ 
+       if (
+diff --git a/src/ui/i18n/i18n.ts b/src/ui/i18n/i18n.ts
+index 064d5c5a..2af0fd39 100644
+--- a/src/ui/i18n/i18n.ts
++++ b/src/ui/i18n/i18n.ts
+@@ -3,6 +3,7 @@ import { initReactI18next } from "react-i18next";
+ import LanguageDetector from "i18next-browser-languagedetector";
+ 
+ import enTranslation from "../locales/en.json";
++import zhCNTranslation from "../locales/translated/zh_CN.json";
+ 
+ type LocaleModule = { default: ResourceKey };
+ 
+@@ -47,9 +48,10 @@ export const supportedLngs = ["en", ...Object.keys(localeLoaders)];
+ const PENDING_LOGIN_LANGUAGE_KEY = "termix-pending-login-language";
+ 
+ export function normalizeLanguageCode(language?: string | null): string {
+-  if (!language) return "en";
++  if (!language) return "zh-CN";
+ 
+   const normalized = language.replaceAll("_", "-");
++  if (normalized.toLowerCase() === "zh") return "zh-CN";
+   if (supportedLngs.includes(normalized)) return normalized;
+ 
+   const exactMatch = supportedLngs.find(
+@@ -58,7 +60,7 @@ export function normalizeLanguageCode(language?: string | null): string {
+   if (exactMatch) return exactMatch;
+ 
+   const baseLanguage = normalized.split("-")[0];
+-  return supportedLngs.includes(baseLanguage) ? baseLanguage : "en";
++  return supportedLngs.includes(baseLanguage) ? baseLanguage : "zh-CN";
+ }
+ 
+ const localeBackend: BackendModule = {
+@@ -84,13 +86,24 @@ const localeBackend: BackendModule = {
+   },
+ };
+ 
++const initialLanguage = (() => {
++  try {
++    const saved = localStorage.getItem("i18nextLng");
++    if (saved) return normalizeLanguageCode(saved);
++  } catch {
++    // ignore storage access errors
++  }
++  return "zh-CN";
++})();
++
+ i18n
+   .use(localeBackend)
+   .use(LanguageDetector)
+   .use(initReactI18next)
+   .init({
++    lng: initialLanguage,
+     supportedLngs,
+-    fallbackLng: "en",
++    fallbackLng: ["zh-CN", "en"],
+     debug: false,
+ 
+     detection: {
+@@ -104,6 +117,9 @@ i18n
+       en: {
+         translation: enTranslation,
+       },
++      "zh-CN": {
++        translation: zhCNTranslation,
++      },
+     },
+     partialBundledLanguages: true,
+ 
+diff --git a/src/ui/lib/dopame-actions.ts b/src/ui/lib/dopame-actions.ts
+new file mode 100644
+index 00000000..85d82dba
+--- /dev/null
++++ b/src/ui/lib/dopame-actions.ts
+@@ -0,0 +1,277 @@
++/**
++ * Registers Dopame OS agent actions (`acde:actions`) so the system agent can
++ * operate Termix's core capabilities programmatically.
++ */
++
++interface ActionCall {
++  signal?: AbortSignal;
++  progress?: (done: number, text?: string) => void;
++}
++
++type ActionResult =
++  | { ok: true; output: Record<string, unknown> }
++  | { error: { code: string; message: string } };
++
++interface AcdeActionsModule {
++  actions: {
++    handle(
++      name: string,
++      handler: (
++        args: Record<string, unknown>,
++        call: ActionCall,
++      ) => Promise<ActionResult> | ActionResult,
++    ): void;
++  };
++}
++
++let registered = false;
++
++async function apiFetch(
++  path: string,
++  init: RequestInit = {},
++  signal?: AbortSignal,
++): Promise<{ status: number; ok: boolean; data: unknown }> {
++  const headers = new Headers(init.headers);
++  if (init.body && !headers.has("Content-Type")) {
++    headers.set("Content-Type", "application/json");
++  }
++  const res = await fetch(path, {
++    ...init,
++    headers,
++    credentials: "include",
++    signal,
++  });
++  const text = await res.text();
++  let data: unknown = text;
++  try {
++    data = text ? JSON.parse(text) : {};
++  } catch {
++    // keep raw text
++  }
++  return { status: res.status, ok: res.ok, data };
++}
++
++export async function registerDopameActions(): Promise<void> {
++  if (registered) return;
++  registered = true;
++
++  let mod: AcdeActionsModule | null = null;
++  try {
++    mod = (await import("acde:actions")) as unknown as AcdeActionsModule;
++  } catch {
++    // Running outside Dopame OS runtime or on an older SDK without acde:actions
++    return;
++  }
++
++  const actionsApi = mod?.actions;
++  if (!actionsApi || typeof actionsApi.handle !== "function") return;
++
++  actionsApi.handle("list_hosts", async (_args, call) => {
++    try {
++      const res = await apiFetch("/host/db/host", { method: "GET" }, call.signal);
++      if (!res.ok) {
++        return {
++          error: {
++            code: res.status === 401 ? "unauthorized" : "failed",
++            message:
++              typeof res.data === "object" && res.data && "error" in res.data
++                ? String((res.data as { error: unknown }).error)
++                : `HTTP ${res.status}`,
++          },
++        };
++      }
++      const list = Array.isArray(res.data) ? res.data : [];
++      const hosts = list.map((h: Record<string, unknown>) => ({
++        id: h.id,
++        name: h.name ?? "",
++        ip: h.ip ?? "",
++        port: h.port ?? 22,
++        username: h.username ?? "",
++        folder: h.folder ?? "",
++        connectionType: h.connectionType ?? "ssh",
++      }));
++      return { ok: true, output: { hosts, count: hosts.length } };
++    } catch (err) {
++      return {
++        error: {
++          code: "failed",
++          message: err instanceof Error ? err.message : String(err),
++        },
++      };
++    }
++  });
++
++  actionsApi.handle("add_host", async (args, call) => {
++    const ip = typeof args.ip === "string" ? args.ip.trim() : "";
++    const username =
++      typeof args.username === "string" ? args.username.trim() : "";
++    const name =
++      typeof args.name === "string" && args.name.trim()
++        ? args.name.trim()
++        : ip;
++    const port =
++      typeof args.port === "number" && Number.isInteger(args.port)
++        ? args.port
++        : 22;
++    const password = typeof args.password === "string" ? args.password : "";
++    const folder = typeof args.folder === "string" ? args.folder : "";
++
++    if (!ip) {
++      return { error: { code: "bad_args", message: "Missing host IP or hostname" } };
++    }
++    if (!username) {
++      return { error: { code: "bad_args", message: "Missing SSH username" } };
++    }
++
++    try {
++      const res = await apiFetch(
++        "/host/db/host",
++        {
++          method: "POST",
++          body: JSON.stringify({
++            name,
++            ip,
++            port,
++            username,
++            password,
++            authType: "password",
++            folder,
++            enableTerminal: true,
++            enableTunnel: true,
++            enableFileManager: true,
++            connectionType: "ssh",
++          }),
++        },
++        call.signal,
++      );
++      if (!res.ok) {
++        return {
++          error: {
++            code: res.status === 401 ? "unauthorized" : "failed",
++            message:
++              typeof res.data === "object" && res.data && "error" in res.data
++                ? String((res.data as { error: unknown }).error)
++                : `HTTP ${res.status}`,
++          },
++        };
++      }
++      const created = (res.data ?? {}) as Record<string, unknown>;
++      return {
++        ok: true,
++        output: {
++          id: created.id ?? null,
++          name,
++          ip,
++          port,
++          username,
++        },
++      };
++    } catch (err) {
++      return {
++        error: {
++          code: "failed",
++          message: err instanceof Error ? err.message : String(err),
++        },
++      };
++    }
++  });
++
++  actionsApi.handle("run_ssh_command", async (args, call) => {
++    const hostId = Number(args.hostId);
++    const command =
++      typeof args.command === "string" ? args.command.trim() : "";
++    if (!Number.isInteger(hostId) || hostId <= 0) {
++      return { error: { code: "bad_args", message: "Invalid hostId" } };
++    }
++    if (!command) {
++      return { error: { code: "bad_args", message: "Missing command" } };
++    }
++
++    try {
++      call.progress?.(0.2, "Connecting to SSH host...");
++      const res = await apiFetch(
++        "/api/dopame/ssh-exec",
++        {
++          method: "POST",
++          body: JSON.stringify({ hostId, command }),
++        },
++        call.signal,
++      );
++      if (!res.ok) {
++        return {
++          error: {
++            code: res.status === 401 ? "unauthorized" : "failed",
++            message:
++              typeof res.data === "object" && res.data && "error" in res.data
++                ? String((res.data as { error: unknown }).error)
++                : `HTTP ${res.status}`,
++          },
++        };
++      }
++      const out = (res.data ?? {}) as Record<string, unknown>;
++      return {
++        ok: true,
++        output: {
++          stdout: String(out.stdout ?? ""),
++          stderr: String(out.stderr ?? ""),
++          exitCode: typeof out.exitCode === "number" ? out.exitCode : 0,
++        },
++      };
++    } catch (err) {
++      return {
++        error: {
++          code: "failed",
++          message: err instanceof Error ? err.message : String(err),
++        },
++      };
++    }
++  });
++
++  actionsApi.handle("file_manager_list", async (args, call) => {
++    const hostId = Number(args.hostId);
++    const remotePath =
++      typeof args.path === "string" && args.path.trim()
++        ? args.path.trim()
++        : "/";
++    if (!Number.isInteger(hostId) || hostId <= 0) {
++      return { error: { code: "bad_args", message: "Invalid hostId" } };
++    }
++
++    try {
++      const res = await apiFetch(
++        "/api/dopame/sftp-list",
++        {
++          method: "POST",
++          body: JSON.stringify({ hostId, path: remotePath }),
++        },
++        call.signal,
++      );
++      if (!res.ok) {
++        return {
++          error: {
++            code: res.status === 401 ? "unauthorized" : "failed",
++            message:
++              typeof res.data === "object" && res.data && "error" in res.data
++                ? String((res.data as { error: unknown }).error)
++                : `HTTP ${res.status}`,
++          },
++        };
++      }
++      const out = (res.data ?? {}) as Record<string, unknown>;
++      return {
++        ok: true,
++        output: {
++          path: remotePath,
++          files: Array.isArray(out.files) ? out.files : [],
++        },
++      };
++    } catch (err) {
++      return {
++        error: {
++          code: "failed",
++          message: err instanceof Error ? err.message : String(err),
++        },
++      };
++    }
++  });
++}
+diff --git a/src/ui/lib/dopame-dialogs.ts b/src/ui/lib/dopame-dialogs.ts
+new file mode 100644
+index 00000000..a684334a
+--- /dev/null
++++ b/src/ui/lib/dopame-dialogs.ts
+@@ -0,0 +1,149 @@
++/**
++ * In-page accessible modal dialogs replacing browser window.confirm() and
++ * window.prompt(), which return false / null in Dopame OS runtime.
++ */
++
++function createOverlay(): HTMLDivElement {
++  const overlay = document.createElement("div");
++  overlay.style.cssText = [
++    "position: fixed",
++    "inset: 0",
++    "z-index: 2147483640",
++    "display: flex",
++    "align-items: center",
++    "justify-content: center",
++    "background: rgba(0, 0, 0, 0.55)",
++    "padding: 16px",
++  ].join(";");
++  return overlay;
++}
++
++function createDialogBox(title: string, message: string): {
++  box: HTMLDivElement;
++  body: HTMLDivElement;
++  actions: HTMLDivElement;
++} {
++  const box = document.createElement("div");
++  box.setAttribute("role", "dialog");
++  box.setAttribute("aria-modal", "true");
++  box.setAttribute("aria-label", title);
++  box.style.cssText = [
++    "width: 100%",
++    "max-width: 420px",
++    "border-radius: 10px",
++    "border: 1px solid rgba(255,255,255,0.14)",
++    "background: #18181b",
++    "color: #f4f4f5",
++    "padding: 20px",
++    "box-shadow: 0 20px 50px rgba(0,0,0,0.45)",
++    "font-family: system-ui, -apple-system, sans-serif",
++  ].join(";");
++
++  const heading = document.createElement("h2");
++  heading.textContent = title;
++  heading.style.cssText = "margin: 0 0 8px 0; font-size: 16px; font-weight: 600;";
++
++  const text = document.createElement("p");
++  text.textContent = message;
++  text.style.cssText =
++    "margin: 0 0 16px 0; font-size: 14px; line-height: 1.5; color: #d4d4d8; white-space: pre-wrap;";
++
++  const body = document.createElement("div");
++  const actions = document.createElement("div");
++  actions.style.cssText =
++    "display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px;";
++
++  box.append(heading, text, body, actions);
++  return { box, body, actions };
++}
++
++function makeButton(label: string, primary: boolean): HTMLButtonElement {
++  const btn = document.createElement("button");
++  btn.type = "button";
++  btn.textContent = label;
++  btn.style.cssText = primary
++    ? "padding: 6px 14px; border-radius: 6px; border: 0; background: #2563eb; color: #fff; font-size: 14px; font-weight: 500; cursor: pointer;"
++    : "padding: 6px 14px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.2); background: transparent; color: #e4e4e7; font-size: 14px; cursor: pointer;";
++  return btn;
++}
++
++export function dopameConfirm(
++  message: string,
++  title = "Confirm",
++): Promise<boolean> {
++  return new Promise((resolve) => {
++    const overlay = createOverlay();
++    const { box, actions } = createDialogBox(title, message);
++    const cancelBtn = makeButton("Cancel", false);
++    const okBtn = makeButton("Confirm", true);
++
++    const cleanup = (result: boolean) => {
++      document.removeEventListener("keydown", onKeyDown);
++      overlay.remove();
++      resolve(result);
++    };
++
++    const onKeyDown = (e: KeyboardEvent) => {
++      if (e.key === "Escape") cleanup(false);
++      if (e.key === "Enter") cleanup(true);
++    };
++
++    cancelBtn.addEventListener("click", () => cleanup(false));
++    okBtn.addEventListener("click", () => cleanup(true));
++    overlay.addEventListener("click", (e) => {
++      if (e.target === overlay) cleanup(false);
++    });
++
++    actions.append(cancelBtn, okBtn);
++    overlay.append(box);
++    document.body.append(overlay);
++    document.addEventListener("keydown", onKeyDown);
++    okBtn.focus();
++  });
++}
++
++export function dopamePrompt(
++  message: string,
++  defaultValue = "",
++  title = "Input",
++): Promise<string | null> {
++  return new Promise((resolve) => {
++    const overlay = createOverlay();
++    const { box, body, actions } = createDialogBox(title, message);
++
++    const input = document.createElement("input");
++    input.type = "text";
++    input.value = defaultValue;
++    input.setAttribute("aria-label", message);
++    input.style.cssText =
++      "width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.22); background: #09090b; color: #f4f4f5; font-size: 14px;";
++    body.append(input);
++
++    const cancelBtn = makeButton("Cancel", false);
++    const okBtn = makeButton("OK", true);
++
++    const cleanup = (result: string | null) => {
++      document.removeEventListener("keydown", onKeyDown);
++      overlay.remove();
++      resolve(result);
++    };
++
++    const onKeyDown = (e: KeyboardEvent) => {
++      if (e.key === "Escape") cleanup(null);
++      if (e.key === "Enter") cleanup(input.value);
++    };
++
++    cancelBtn.addEventListener("click", () => cleanup(null));
++    okBtn.addEventListener("click", () => cleanup(input.value));
++    overlay.addEventListener("click", (e) => {
++      if (e.target === overlay) cleanup(null);
++    });
++
++    actions.append(cancelBtn, okBtn);
++    overlay.append(box);
++    document.body.append(overlay);
++    document.addEventListener("keydown", onKeyDown);
++    input.focus();
++    input.select();
++  });
++}
+diff --git a/src/ui/sidebar/HostEditor.tsx b/src/ui/sidebar/HostEditor.tsx
+index d2244c4e..672eb0de 100644
+--- a/src/ui/sidebar/HostEditor.tsx
++++ b/src/ui/sidebar/HostEditor.tsx
+@@ -1,3 +1,4 @@
++import { dopamePrompt } from "@/lib/dopame-dialogs";
+ import { Select2 } from "@/components/select2";
+ import React, { useEffect, useState } from "react";
+ import { useTranslation } from "react-i18next";
+@@ -218,7 +219,7 @@ export function HostEditor({
+   const handleSaveAsGlobalTheme = async () => {
+     const colors = form.customThemeColors;
+     if (!colors) return;
+-    const name = window.prompt(t("hosts.saveGlobalThemeNamePrompt"));
++    const name = await dopamePrompt(t("hosts.saveGlobalThemeNamePrompt"));
+     if (!name || !name.trim()) return;
+     setSavingTheme(true);
+     try {

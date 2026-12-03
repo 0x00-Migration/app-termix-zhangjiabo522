@@ -1,0 +1,59 @@
+diff --git a/src/backend/starter.ts b/src/backend/starter.ts
+index aa78c636..b349afdb 100644
+--- a/src/backend/starter.ts
++++ b/src/backend/starter.ts
+@@ -100,7 +100,7 @@ async function provisionLocalDesktopUserIfNeeded(): Promise<void> {
+   });
+ }
+ 
+-(async () => {
++export const backendReady: Promise<void> = (async () => {
+   const initStartTime = Date.now();
+   try {
+     dotenv.config({ quiet: true });
+@@ -273,25 +273,7 @@ async function provisionLocalDesktopUserIfNeeded(): Promise<void> {
+       await provisionLocalDesktopUserIfNeeded();
+     }
+ 
+-    import("./utils/opkssh-binary-manager.js").then(
+-      ({ OPKSSHBinaryManager }) => {
+-        OPKSSHBinaryManager.ensureBinary().catch((error) => {
+-          const dataDir =
+-            process.env.DATA_DIR || path.join(process.cwd(), "db", "data");
+-          systemLogger.warn(
+-            "Failed to initialize OPKSSH binary - OPKSSH authentication will not be available",
+-            {
+-              operation: "opkssh_binary_init_failed",
+-              error: getErrorMessage(error),
+-              stack: error instanceof Error ? error.stack : undefined,
+-              platform: process.platform,
+-              arch: process.arch,
+-              dataDir,
+-            },
+-          );
+-        });
+-      },
+-    );
++    // OPKSSH external binary download is skipped in Dopame OS.
+ 
+     const { serverReady } = await import("./database/database.js");
+     await serverReady;
+@@ -302,7 +284,7 @@ async function provisionLocalDesktopUserIfNeeded(): Promise<void> {
+     await import("./hosts/docker/index.js");
+     await import("./hosts/docker/console.js");
+     await import("./hosts/tmux/index.js");
+-    await import("./hosts/serial.js");
++    // Serial port native addon is not bundled in Dopame OS.
+     await import("./services/dashboard.js");
+     await import("./services/homepage.js");
+ 
+@@ -343,8 +325,7 @@ async function provisionLocalDesktopUserIfNeeded(): Promise<void> {
+       await import("./automations/scheduler.js");
+     startAutomationScheduler();
+ 
+-    const { startAnalyticsHeartbeat } = await import("./utils/analytics.js");
+-    startAnalyticsHeartbeat();
++    // Analytics heartbeat disabled in Dopame OS.
+ 
+     systemLogger.success("Termix backend started successfully", {
+       operation: "backend_init_complete",

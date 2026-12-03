@@ -1,27 +1,139 @@
 {
   "$schema": "./acde.config.schema.json",
-  // A window app: a plain web page (index.html), with an optional backend in server.ts. System features come from
-  // acde:* modules (import { fs } from 'acde:fs'), granted by capabilities. For editor types write
-  // /// <reference types="@acde/api/app" /> (the app modules; shell modules are only for desktops and their own apps).
   "type": "app",
-  "id": "my-app",
-  "label": "My App",
-  // icon: a freedesktop icon name (application-x-executable, accessories-calculator …) or an .svg / .png in the project (like "icon.svg"),
-  // copied into the package at build time.
-  "icon": "application-x-executable",
-  "entry": "index.html",
-  // capabilities: the system features the app uses. "fs": true gives the app's private folder and the folders the user
-  // picks for it; name public places in fs.roots, and declaring one is what gives the app access to it:
-  // "fs": { "roots": ["documents"] }
-  // (desktop, documents, downloads, music, pictures, videos).
+  "id": "termix",
+  "label": "Termix",
+  "icon": "public/icon.png",
+  "framework": "script",
+  "size": [1280, 820],
+  "backend": {
+    "entry": "src/server.ts",
+    "port": 3000
+  },
   "capabilities": {},
-  // optional: capabilities the app can run without; they are not imported statically but taken with
-  // await import('acde:<name>'), which rejects where the platform lacks them.
   "optional": [],
-  // services: desktop services the app uses (import 'acde:<name>'); not the name of a system module.
   "services": [],
-  // requests: the private requests the app accepts (another app calls open('my-app', { kind: '<name>' }));
-  // schemes: the URL schemes whose links it opens (lower case, without the colon).
   "requests": [],
-  "schemes": []
+  "schemes": [],
+  "actions": [
+    {
+      "name": "list_hosts",
+      "description": "List all saved SSH hosts for the currently signed-in Termix user.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "hosts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "number" },
+                "name": { "type": "string" },
+                "ip": { "type": "string" },
+                "port": { "type": "number" },
+                "username": { "type": "string" },
+                "folder": { "type": "string" },
+                "connectionType": { "type": "string" }
+              }
+            }
+          },
+          "count": { "type": "number" }
+        }
+      },
+      "annotations": {
+        "readOnly": true,
+        "destructive": false
+      }
+    },
+    {
+      "name": "add_host",
+      "description": "Add a new SSH host configuration (IP/hostname, port, username, password) to Termix.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "description": "Display name for the host" },
+          "ip": { "type": "string", "description": "Hostname or IP address (e.g. 127.0.0.1)" },
+          "port": { "type": "number", "description": "SSH port (default 22)" },
+          "username": { "type": "string", "description": "SSH username" },
+          "password": { "type": "string", "description": "SSH password" },
+          "folder": { "type": "string", "description": "Optional folder name" }
+        },
+        "required": ["ip", "username"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": ["number", "null"] },
+          "name": { "type": "string" },
+          "ip": { "type": "string" },
+          "port": { "type": "number" },
+          "username": { "type": "string" }
+        }
+      },
+      "annotations": {
+        "destructive": false
+      }
+    },
+    {
+      "name": "run_ssh_command",
+      "description": "Execute a shell command on a saved SSH host by hostId and return stdout, stderr, and exitCode.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "hostId": { "type": "number", "description": "Numeric ID of the saved SSH host" },
+          "command": { "type": "string", "description": "Shell command to execute remotely" }
+        },
+        "required": ["hostId", "command"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "stdout": { "type": "string" },
+          "stderr": { "type": "string" },
+          "exitCode": { "type": "number" }
+        }
+      },
+      "annotations": {
+        "destructive": false,
+        "toolRisk": "risky"
+      }
+    },
+    {
+      "name": "file_manager_list",
+      "description": "List files and directories at a remote path on a saved SSH host via SFTP.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "hostId": { "type": "number", "description": "Numeric ID of the saved SSH host" },
+          "path": { "type": "string", "description": "Remote directory path (default '/')" }
+        },
+        "required": ["hostId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string" },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": { "type": "string" },
+                "type": { "type": "string" },
+                "size": { "type": "number" }
+              }
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnly": true,
+        "destructive": false
+      }
+    }
+  ]
 }
