@@ -49,7 +49,7 @@
     "ws": "^8.21.3"
   },
   "devDependencies": {
-    "@acde/api": "https://pkgs.dopame.ai/acdev/0.1.3/acde-api-0.1.3.tar.gz",
+    "@acde/api": "file:./.acde-sdk",
     "@codemirror/autocomplete": "^6.20.3",
     "@codemirror/commands": "^6.11.0",
     "@codemirror/search": "^6.7.1",
